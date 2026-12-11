@@ -1,0 +1,13 @@
+# Keep secrets, build output and local tooling out of the build context.
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/dist
+**/coverage
+.git
+.github
+.claude
+*.log
+**/.DS_Store
+PROJECT.md

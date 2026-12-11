@@ -1,0 +1,22 @@
+# docker compose up --build   ->  http://localhost:8080
+# Reads SPOONACULAR_API_KEY and the other settings from server/.env (never committed).
+services:
+  app:
+    build: .
+    image: low-carb-recipes
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: server/.env
+        required: false
+    environment:
+      # The container always listens on 8080 and serves the app itself.
+      PORT: "8080"
+      SERVE_CLIENT: "true"
+      NODE_ENV: production
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

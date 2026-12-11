@@ -1,0 +1,22 @@
+# Render Blueprint for the API proxy (https://render.com/docs/blueprint-spec)
+services:
+  - type: web
+    name: recipes-api
+    runtime: node
+    rootDir: server
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SPOONACULAR_API_BASE
+        value: https://api.spoonacular.com
+      - key: SPOONACULAR_API_KEY
+        sync: false # set in the Render dashboard; never commit real keys
+      - key: LOW_CARB_MAX_CARBS
+        value: "20"
+      - key: HTTPS_ONLY
+        value: "true" # Render serves over HTTPS
+      - key: CORS_ORIGIN
+        sync: false # only needed if the client calls the API cross-origin

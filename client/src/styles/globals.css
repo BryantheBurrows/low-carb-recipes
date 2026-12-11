@@ -1,0 +1,84 @@
+/* client/src/styles/globals.css */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* shadcn/ui design tokens (HSL triplets consumed by tailwind.config.cjs). */
+@layer base {
+  :root {
+    --background: 40 20% 98%;
+    --foreground: 24 10% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 24 10% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 10% 10%;
+    --primary: 21 90% 44%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 30 15% 93%;
+    --secondary-foreground: 24 10% 10%;
+    --muted: 30 15% 93%;
+    --muted-foreground: 25 6% 38%;
+    --accent: 30 40% 92%;
+    --accent-foreground: 24 10% 10%;
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 30 12% 88%;
+    --input: 30 12% 82%;
+    --ring: 21 90% 44%;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 24 10% 6%;
+    --foreground: 40 20% 96%;
+    --card: 24 9% 10%;
+    --card-foreground: 40 20% 96%;
+    --popover: 24 9% 10%;
+    --popover-foreground: 40 20% 96%;
+    --primary: 24 95% 58%;
+    --primary-foreground: 24 10% 8%;
+    --secondary: 24 7% 17%;
+    --secondary-foreground: 40 20% 96%;
+    --muted: 24 7% 17%;
+    --muted-foreground: 30 8% 68%;
+    --accent: 24 7% 20%;
+    --accent-foreground: 40 20% 96%;
+    --destructive: 0 70% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 24 7% 20%;
+    --input: 24 7% 26%;
+    --ring: 24 95% 58%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply min-h-screen bg-background text-foreground antialiased;
+    font-feature-settings: 'rlig' 1, 'calt' 1;
+  }
+  /* Visible, consistent focus ring for keyboard users on every focusable element. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+  /* The <main> landmark receives programmatic focus from the skip link; no ring needed. */
+  main:focus {
+    outline: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

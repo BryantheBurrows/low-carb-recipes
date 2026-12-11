@@ -56,8 +56,10 @@ export default function Home() {
     try {
       const meal = await api.random();
       navigate(`/meal/${meal.id}`);
-    } catch {
-      toast.error('Could not fetch a random recipe', { description: 'Check your connection and try again.' });
+    } catch (err) {
+      toast.error('Could not fetch a random recipe', {
+        description: err instanceof ApiError && err.code ? err.message : 'Check your connection and try again.',
+      });
     } finally {
       setRandomLoading(false);
     }
@@ -109,9 +111,11 @@ export default function Home() {
           <OfflineLibrary query={q} />
         ) : query.isError ? (
           <ErrorState
+            title={query.error instanceof ApiError && query.error.code === 'quota_exhausted' ? 'New recipes are paused for today' : undefined}
             message={query.error.message}
             offline={query.error instanceof ApiError && query.error.offline}
-            onRetry={() => void query.refetch()}
+            showSavedLink={query.error instanceof ApiError && Boolean(query.error.code)}
+            onRetry={query.error instanceof ApiError && query.error.code ? undefined : () => void query.refetch()}
           />
         ) : query.data.meals.length === 0 ? (
           <EmptyState

@@ -1,6 +1,6 @@
 // client/src/pages/Details.tsx
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChefHat, Clock, ExternalLink, Expand, Users, Youtube } from 'lucide-react';
+import { ArrowLeft, ChefHat, Clock, ExternalLink, Expand, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AddToListButton } from '@/components/AddToListButton';
@@ -12,6 +12,7 @@ import { StepTimers } from '@/components/StepTimers';
 import { StoreFinder } from '@/components/StoreFinder';
 import { TagEditor } from '@/components/TagEditor';
 import { UnitsToggle } from '@/components/UnitsToggle';
+import { VideoButton } from '@/components/VideoButton';
 import { Badge, badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -177,14 +178,7 @@ export default function Details() {
               <AddToPlanButton meal={m} servings={targetServings} />
               <AddToListButton meal={m} servings={targetServings} />
               <StoreFinder meal={m} factor={factor} />
-              {m.youtube && (
-                <Button variant="outline" asChild>
-                  <a href={m.youtube} target="_blank" rel="noopener noreferrer">
-                    <Youtube aria-hidden="true" /> Watch on YouTube
-                    <span className="sr-only">(opens in a new tab)</span>
-                  </a>
-                </Button>
-              )}
+              <VideoButton meal={m} />
               {m.source && (
                 <Button variant="ghost" asChild>
                   <a href={m.source} target="_blank" rel="noopener noreferrer">

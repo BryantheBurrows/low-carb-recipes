@@ -9,7 +9,7 @@
 # The API key is NEVER baked into the image: pass it at run time (-e, --env-file,
 # or your platform's secret settings).
 
-ARG NODE_VERSION=22
+ARG NODE_VERSION=24
 
 # --- 1. Build the client (React PWA) ----------------------------------------
 FROM node:${NODE_VERSION}-alpine AS client-build

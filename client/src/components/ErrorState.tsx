@@ -9,9 +9,11 @@ interface Props {
   offline?: boolean;
   onRetry?: () => void;
   showHomeLink?: boolean;
+  /** Offer the user's saved recipes, which work without the recipe service. */
+  showSavedLink?: boolean;
 }
 
-export function ErrorState({ title = 'Could not load recipes', message, offline, onRetry, showHomeLink }: Props) {
+export function ErrorState({ title = 'Could not load recipes', message, offline, onRetry, showHomeLink, showSavedLink }: Props) {
   const Icon = offline ? WifiOff : AlertTriangle;
   return (
     <div role="alert" className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-lg border border-dashed p-8 text-center">
@@ -20,7 +22,7 @@ export function ErrorState({ title = 'Could not load recipes', message, offline,
       <p className="text-sm text-muted-foreground">{message}</p>
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         {onRetry && <Button onClick={onRetry}>Try again</Button>}
-        {offline && (
+        {(offline || showSavedLink) && (
           <Button variant="outline" asChild>
             <Link to="/favorites">View favorites</Link>
           </Button>

@@ -16,8 +16,8 @@ export const queryClient = new QueryClient({
        */
       networkMode: 'offlineFirst',
       retry: (failureCount, error) => {
-        if (error instanceof ApiError && (error.offline || (error.status >= 400 && error.status < 500))) {
-          return false; // retrying won't help
+        if (error instanceof ApiError && (error.offline || error.code || (error.status >= 400 && error.status < 500))) {
+          return false; // retrying won't help (and a quota error would only get longer)
         }
         return failureCount < 2;
       },
@@ -33,6 +33,7 @@ export const queryClient = new QueryClient({
 export const queryKeys = {
   search: (q: string, filters: SearchFilters = EMPTY_FILTERS) => ['search', q, filters] as const,
   meal: (id: string) => ['meal', id] as const,
+  video: (id: string) => ['video', id] as const,
   categories: ['categories'] as const,
   filter: (category: string, filters: SearchFilters = EMPTY_FILTERS) => ['filter', category, filters] as const,
   favorites: ['favorites'] as const,

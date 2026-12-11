@@ -14,17 +14,21 @@
  *   GET /api/filter?c=      -> { meals: MealSummary[], maxCarbs }  (complexSearch &type=)
  *     both also accept &ingredients=a,b &cuisine=Italian &maxTime=30
  *   GET /api/meal/:id       -> { meal: Meal }                      (recipes/{id}/information)
+ *   GET /api/meal/:id/video -> { youtube: string | null }          (food/videos/search, on request)
  *   GET /api/categories     -> { categories: Category[] }          (static list, no upstream call)
  *   GET /api/random         -> { meal: MealSummary }               (complexSearch &sort=random)
  *   GET /api/health         -> { ok: true }
  *
  * Spoonacular bills "points" per call (free plan: 150/day), so results are
- * cached in memory to save quota.
+ * cached in memory (and kept as a stale fallback when the quota runs out),
+ * cached at Vercel's CDN, and each visitor's cache misses are rate limited.
  */
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { config } from '../config.js';
 import { HttpError } from '../lib/httpError.js';
-import { TtlCache } from '../lib/ttlCache.js';
+import { clientIp } from '../lib/clientIp.js';
+import { RateLimiter } from '../lib/rateLimiter.js';
+import { TtlCache, type CacheStatus } from '../lib/ttlCache.js';
 import { toQuantity, type Quantity, type RawMeasure } from '../lib/measures.js';
 import { keywords, pickVideo, type VideoCandidate } from '../lib/videoMatch.js';
 
@@ -156,8 +160,33 @@ function parseFilters(req: Request): { params: Record<string, string | number>; 
   return { params, key: JSON.stringify(params) };
 }
 
-const listCache = new TtlCache<ListResponse>(30 * 60 * 1000, 200);
-const mealCache = new TtlCache<Meal>(6 * 60 * 60 * 1000, 500);
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+// Fresh for a while, then kept as a fallback for when the daily quota runs out.
+const listCache = new TtlCache<ListResponse>(6 * HOUR, 300, 7 * DAY);
+const mealCache = new TtlCache<Meal>(DAY, 1000, 30 * DAY);
+const videoCache = new TtlCache<{ youtube: string | null }>(7 * DAY, 1000, 30 * DAY);
+// "Surprise me" picks from a cached pool instead of spending quota on every click.
+const randomPool = new TtlCache<MealSummary[]>(HOUR, 1, DAY);
+const RANDOM_POOL_SIZE = 30;
+
+/**
+ * Upstream calls per visitor. Cache hits are free and not counted; this only
+ * stops one visitor from spending the whole shared daily quota.
+ */
+const upstreamLimiter = new RateLimiter(
+  30,
+  60 * 60 * 1000,
+  'Too many new recipe searches from your connection. Please wait a while, or browse recipes you have already opened.',
+);
+
+/** Wraps a loader so that running it (a cache miss) counts against the visitor's limit. */
+function limited<T>(req: Request, load: () => Promise<T>): () => Promise<T> {
+  return () => {
+    upstreamLimiter.hit(clientIp(req));
+    return load();
+  };
+}
 
 /**
  * Forward a request to Spoonacular.
@@ -189,7 +218,11 @@ async function fetchSpoonacular<T>(endpoint: string, params: Record<string, stri
     }
     if (res.status === 402) {
       console.warn('[upstream] Spoonacular daily quota exhausted (402).');
-      throw new HttpError(503, 'Daily recipe limit reached — please try again tomorrow');
+      throw new HttpError(
+        503,
+        "We've hit today's limit for new recipes. Recipes you've already opened or saved still work, and new ones will be back tomorrow.",
+        'quota_exhausted',
+      );
     }
     if (res.status === 404) throw new HttpError(404, 'Recipe not found');
     if (!res.ok) throw new HttpError(502, `Recipe service responded with status ${res.status}`);
@@ -323,11 +356,20 @@ const asyncHandler =
     fn(req, res).catch(next);
   };
 
-function setCacheHeaders(res: Response, maxAgeSeconds: number, swrSeconds = 0): void {
-  res.set(
-    'Cache-Control',
-    `public, max-age=${maxAgeSeconds}${swrSeconds ? `, stale-while-revalidate=${swrSeconds}` : ''}`,
-  );
+/**
+ * Browser caching via Cache-Control, plus a separate, longer rule for Vercel's
+ * CDN. The site's /api/* is a Vercel rewrite to this server, and Vercel caches
+ * those responses only when told to. A CDN hit costs no quota and works even
+ * while this server is asleep.
+ */
+function setCacheHeaders(res: Response, maxAgeSeconds: number, swrSeconds = 0, cdnSeconds = maxAgeSeconds): void {
+  const swr = swrSeconds ? `, stale-while-revalidate=${swrSeconds}` : '';
+  res.set('Cache-Control', `public, max-age=${maxAgeSeconds}${swr}`);
+  res.set('Vercel-CDN-Cache-Control', `public, s-maxage=${cdnSeconds}${swr}`);
+}
+
+function setCacheStatus(res: Response, status: CacheStatus): void {
+  res.set('X-Cache', status);
 }
 
 function queryString(req: Request, names: string[], maxLength: number): string | undefined {
@@ -357,11 +399,12 @@ recipesRouter.get(
     const filters = parseFilters(req);
     const key = `search:${q.toLowerCase()}:${filters.key}`;
     // No query = "browse": most popular low-carb recipes.
-    const [data, hit] = await listCache.getOrLoad(key, () =>
-      lowCarbSearch({ ...(q ? { query: q } : { sort: 'popularity' }), ...filters.params }),
+    const [data, status] = await listCache.getOrLoad(
+      key,
+      limited(req, () => lowCarbSearch({ ...(q ? { query: q } : { sort: 'popularity' }), ...filters.params })),
     );
-    res.set('X-Cache', hit ? 'HIT' : 'MISS');
-    setCacheHeaders(res, 900, 86_400);
+    setCacheStatus(res, status);
+    setCacheHeaders(res, 900, 86_400, 6 * 3600);
     res.json(data);
   }),
 );
@@ -375,11 +418,12 @@ recipesRouter.get(
     if (!(CATEGORIES as readonly string[]).includes(type)) throw new HttpError(400, 'Unknown category');
 
     const filters = parseFilters(req);
-    const [data, hit] = await listCache.getOrLoad(`filter:${type}:${filters.key}`, () =>
-      lowCarbSearch({ type, sort: 'popularity', ...filters.params }, titleCase(type)),
+    const [data, status] = await listCache.getOrLoad(
+      `filter:${type}:${filters.key}`,
+      limited(req, () => lowCarbSearch({ type, sort: 'popularity', ...filters.params }, titleCase(type))),
     );
-    res.set('X-Cache', hit ? 'HIT' : 'MISS');
-    setCacheHeaders(res, 900, 86_400);
+    setCacheStatus(res, status);
+    setCacheHeaders(res, 900, 86_400, 6 * 3600);
     res.json(data);
   }),
 );
@@ -389,14 +433,43 @@ recipesRouter.get(
   asyncHandler(async (req, res) => {
     const { id } = req.params;
     if (!/^\d{1,10}$/.test(id ?? '')) throw new HttpError(400, 'Recipe id must be numeric');
-    const [meal, hit] = await mealCache.getOrLoad(id!, async () => {
-      const raw = await fetchSpoonacular<RawRecipe>(`recipes/${id}/information`, { includeNutrition: true });
-      const youtube = await findVideo(raw.title);
-      return { ...toMeal(raw), ...(youtube ? { youtube } : {}) };
-    });
-    res.set('X-Cache', hit ? 'HIT' : 'MISS');
-    setCacheHeaders(res, 3600, 86_400);
+    // The video is looked up separately (/meal/:id/video) and only on request,
+    // so opening a recipe costs one quota point instead of two.
+    const [meal, status] = await mealCache.getOrLoad(
+      id!,
+      limited(req, async () =>
+        toMeal(await fetchSpoonacular<RawRecipe>(`recipes/${id}/information`, { includeNutrition: true })),
+      ),
+    );
+    setCacheStatus(res, status);
+    setCacheHeaders(res, 3600, 86_400, 7 * 86_400);
     res.json({ meal });
+  }),
+);
+
+recipesRouter.get(
+  '/meal/:id/video',
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    if (!/^\d{1,10}$/.test(id ?? '')) throw new HttpError(400, 'Recipe id must be numeric');
+    if (!config.videoLinks) {
+      res.set('Cache-Control', 'no-store').json({ youtube: null });
+      return;
+    }
+    // Reuse the cached recipe when we have it; its title is all we need.
+    const [meal] = await mealCache.getOrLoad(
+      id!,
+      limited(req, async () =>
+        toMeal(await fetchSpoonacular<RawRecipe>(`recipes/${id}/information`, { includeNutrition: true })),
+      ),
+    );
+    const [video, status] = await videoCache.getOrLoad(
+      id!,
+      limited(req, async () => ({ youtube: (await findVideo(meal.name)) ?? null })),
+    );
+    setCacheStatus(res, status);
+    setCacheHeaders(res, 86_400, 7 * 86_400, 30 * 86_400);
+    res.json(video);
   }),
 );
 
@@ -414,10 +487,14 @@ recipesRouter.get('/categories', (_req, res) => {
 
 recipesRouter.get(
   '/random',
-  asyncHandler(async (_req, res) => {
-    // /recipes/random can't filter by carbs, so use complexSearch with random sort.
-    const data = await lowCarbSearch({ sort: 'random', number: 1 });
-    const meal = data.meals[0];
+  asyncHandler(async (req, res) => {
+    // /recipes/random can't filter by carbs, so use complexSearch with random
+    // sort, fetching a pool once an hour and picking from it on each click.
+    const [pool] = await randomPool.getOrLoad(
+      'pool',
+      limited(req, async () => (await lowCarbSearch({ sort: 'random', number: RANDOM_POOL_SIZE })).meals),
+    );
+    const meal = pool[Math.floor(Math.random() * pool.length)];
     if (!meal) throw new HttpError(502, 'Recipe service returned no recipe');
     res.set('Cache-Control', 'no-store');
     res.json({ meal });

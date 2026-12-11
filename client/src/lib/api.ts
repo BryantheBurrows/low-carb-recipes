@@ -15,6 +15,8 @@ export class ApiError extends Error {
     message: string,
     public readonly status: number,
     public readonly offline = false,
+    /** Machine-readable reason from the server, e.g. 'quota_exhausted' or 'rate_limited'. */
+    public readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -41,14 +43,16 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     let offline = false;
+    let code: string | undefined;
     try {
-      const body = (await res.json()) as { error?: string; offline?: boolean };
+      const body = (await res.json()) as { error?: string; offline?: boolean; code?: string };
       if (body.error) message = body.error;
       offline = Boolean(body.offline); // set by the service worker's offline fallback
+      if (typeof body.code === 'string') code = body.code;
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(message, res.status, offline);
+    throw new ApiError(message, res.status, offline, code);
   }
   return (await res.json()) as T;
 }
@@ -61,6 +65,11 @@ export const api = {
 
   async meal(id: string, signal?: AbortSignal): Promise<Meal> {
     return (await request<{ meal: Meal }>(`/meal/${encodeURIComponent(id)}`, signal)).meal;
+  },
+
+  /** A YouTube link for a recipe, looked up only when the user asks (it costs quota). */
+  async video(id: string, signal?: AbortSignal): Promise<string | null> {
+    return (await request<{ youtube: string | null }>(`/meal/${encodeURIComponent(id)}/video`, signal)).youtube;
   },
 
   async categories(signal?: AbortSignal): Promise<Category[]> {

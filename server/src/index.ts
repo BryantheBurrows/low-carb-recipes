@@ -108,7 +108,11 @@ if (config.serveClient) {
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof HttpError) {
     if (err.status >= 500) console.warn(`[upstream] ${err.message}`);
-    res.status(err.status).set('Cache-Control', 'no-store').json({ error: err.message });
+    res
+      .status(err.status)
+      .set('Cache-Control', 'no-store')
+      .set('Vercel-CDN-Cache-Control', 'no-store')
+      .json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     return;
   }
   console.error('[unhandled]', err);

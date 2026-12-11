@@ -351,14 +351,15 @@ When you favorite a card from a list, the hook fetches the full recipe (ingredie
 
 ## Deployment
 
-**Recommended setup: the API on Render and the client on Netlify or Vercel, using a rewrite proxy.**
+**Recommended: one service on Render.** `render.yaml` is a Render Blueprint that builds the `Dockerfile` and runs the app and the API together on one HTTPS address (free plan).
 
-1. **Server → Render**: connect the repo and use `render.yaml`, or create a Web Service with root `server`, build `npm ci --include=dev && npm run build` and start `npm start`. Set `SPOONACULAR_API_KEY` in the dashboard, and optionally `LOW_CARB_MAX_CARBS`. The health check is `/api/health`.
-2. **Client → Netlify**: set the base directory to `client`. `client/netlify.toml` builds `dist` and rewrites `/api/*` to your Render URL. Replace `YOUR-RENDER-SERVICE`.
-   **Client → Vercel**: set the root to `client`, framework Vite. `client/vercel.json` does the same rewrites.
-3. Both configs serve `sw.js` and the manifest with `Cache-Control: no-cache` and hashed `/assets/*` as immutable. Keep it that way, or service worker updates can stall.
+1. In Render, choose **New → Blueprint**, connect your GitHub account, and pick this repository.
+2. When asked, paste your Spoonacular key into `SPOONACULAR_API_KEY`. It is stored by Render, never in the repository.
+3. Create the Blueprint. The first build takes a few minutes; then the site is at `https://<service-name>.onrender.com`. Every push to `main` deploys again.
 
-**Alternative: a single service.** Build the client, then run the server with `SERVE_CLIENT=true`. Express then serves `client/dist` with the correct cache headers, an SPA fallback and a CSP from helmet that allows Spoonacular images.
+On the free plan the service sleeps after about 15 minutes without visits, so the next visit takes 30–60 seconds to wake it. A paid plan stays awake.
+
+**Alternative: client on Netlify or Vercel.** Deploy the server alone on Render (Web Service, root `server`, build `npm ci --include=dev && npm run build`, start `npm start`, health check `/api/health`), and the client from `client/` on Netlify (`client/netlify.toml`) or Vercel (`client/vercel.json`). Replace `YOUR-RENDER-SERVICE` in those files with the server's address; they proxy `/api/*` to it and serve `sw.js` and the manifest uncached.
 
 ### Docker (one container for everything)
 
@@ -396,11 +397,11 @@ docker compose up --build
 
 ## Post-generation checklist
 
-- [ ] Set `SPOONACULAR_API_KEY` in `server/.env` (local) and in Render (production).
+- [ ] Set `SPOONACULAR_API_KEY` in `server/.env` (local) and in Render (production, asked for when you create the Blueprint).
 - [ ] Choose your carb limit with `LOW_CARB_MAX_CARBS`.
 - [ ] Replace the placeholder icons in `client/public/icons/` (192, 512, maskable 512, apple-touch 180, `favicon.svg`).
 - [ ] Update the manifest colors and the `theme-color` meta tags in `index.html` to match your brand.
-- [ ] Replace `YOUR-RENDER-SERVICE` in `client/netlify.toml` or `client/vercel.json`.
+- [ ] Only if the client is hosted separately: replace `YOUR-RENDER-SERVICE` in `client/netlify.toml` or `client/vercel.json`.
 - [ ] Review Spoonacular's terms for attribution requirements (the footer links to Spoonacular).
 - [ ] Run Lighthouse (PWA, accessibility) against the production build.
 - [ ] Optional: add rate limiting, error reporting (in `ErrorBoundary.componentDidCatch`) and Redis in place of `TtlCache` if you scale horizontally.

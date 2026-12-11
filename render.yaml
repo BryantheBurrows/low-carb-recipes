@@ -1,22 +1,23 @@
-# Render Blueprint for the API proxy (https://render.com/docs/blueprint-spec)
+# Render Blueprint (https://render.com/docs/blueprint-spec)
+#
+# One web service built from the Dockerfile: Express serves the PWA and /api
+# from the same address, so no CORS or rewrite setup is needed.
+# Render pushes a new deploy whenever main changes.
 services:
   - type: web
-    name: recipes-api
-    runtime: node
-    rootDir: server
-    buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm start
+    name: low-carb-recipes
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free # sleeps after ~15 min without visits; the first visit then takes ~30-60 s
+    autoDeploy: true
     healthCheckPath: /api/health
     envVars:
-      - key: NODE_ENV
-        value: production
+      - key: SPOONACULAR_API_KEY
+        sync: false # Render asks for it when you create the Blueprint; never commit real keys
       - key: SPOONACULAR_API_BASE
         value: https://api.spoonacular.com
-      - key: SPOONACULAR_API_KEY
-        sync: false # set in the Render dashboard; never commit real keys
       - key: LOW_CARB_MAX_CARBS
         value: "20"
       - key: HTTPS_ONLY
         value: "true" # Render serves over HTTPS
-      - key: CORS_ORIGIN
-        sync: false # only needed if the client calls the API cross-origin
+      # PORT is set by Render; the server listens on it. NODE_ENV and SERVE_CLIENT come from the Dockerfile.

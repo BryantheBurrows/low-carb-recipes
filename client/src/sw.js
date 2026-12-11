@@ -180,7 +180,17 @@ async function networkFirst(event, cacheName, maxEntries) {
 
   try {
     const winner = await Promise.race([network, timeout]);
-    if (winner !== 'timeout') return winner;
+    // A server error (e.g. the daily recipe quota is used up) is answered from
+    // the cache too, so recipes this device has seen keep working.
+    if (winner !== 'timeout' && winner.status < 500) return winner;
+    if (winner !== 'timeout') {
+      const cached = await cache.match(request);
+      if (cached) {
+        notifyClients({ type: 'SERVED_FROM_CACHE', url: request.url });
+        return cached;
+      }
+      return winner;
+    }
     const cached = await cache.match(request);
     if (cached) {
       notifyClients({ type: 'SERVED_FROM_CACHE', url: request.url });

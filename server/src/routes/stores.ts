@@ -17,6 +17,8 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { config } from '../config.js';
 import { HttpError } from '../lib/httpError.js';
+import { clientIp } from '../lib/clientIp.js';
+import { RateLimiter } from '../lib/rateLimiter.js';
 import { TtlCache } from '../lib/ttlCache.js';
 
 export interface Store {
@@ -215,21 +217,8 @@ function coordinate(req: Request, name: string, limit: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
-/** Simple fixed-window limit per client IP, to protect the shared Overpass servers. */
-const WINDOW_MS = 10 * 60 * 1000;
-const MAX_PER_WINDOW = 30;
-const hits = new Map<string, { count: number; resetAt: number }>();
-function rateLimit(req: Request): void {
-  const now = Date.now();
-  const key = req.ip ?? 'unknown';
-  const entry = hits.get(key);
-  if (!entry || entry.resetAt < now) {
-    if (hits.size > 10_000) hits.clear();
-    hits.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return;
-  }
-  if (++entry.count > MAX_PER_WINDOW) throw new HttpError(429, 'Too many store searches — please wait a few minutes');
-}
+/** Fixed-window limit per visitor, to protect the shared Overpass servers. */
+const limiter = new RateLimiter(30, 10 * 60 * 1000, 'Too many store searches — please wait a few minutes');
 
 export const storesRouter = Router();
 
@@ -237,9 +226,9 @@ storesRouter.get('/stores', (req: Request, res: Response, next: NextFunction) =>
   (async () => {
     const lat = coordinate(req, 'lat', 90);
     const lon = coordinate(req, 'lon', 180);
-    rateLimit(req);
-    const [data, hit] = await cache.getOrLoad(`${lat},${lon}`, () => findStores(lat, lon));
-    res.set('X-Cache', hit ? 'HIT' : 'MISS');
+    limiter.hit(clientIp(req));
+    const [data, status] = await cache.getOrLoad(`${lat},${lon}`, () => findStores(lat, lon));
+    res.set('X-Cache', status);
     // Location-specific: keep it out of shared caches.
     res.set('Cache-Control', 'private, no-store');
     res.json(data);

@@ -401,7 +401,7 @@ docker compose up --build
 - [ ] Choose your carb limit with `LOW_CARB_MAX_CARBS`.
 - [ ] Replace the placeholder icons in `client/public/icons/` (192, 512, maskable 512, apple-touch 180, `favicon.svg`).
 - [ ] Update the manifest colors and the `theme-color` meta tags in `index.html` to match your brand.
-- [ ] Only if the client is hosted separately: replace `YOUR-RENDER-SERVICE` in `client/netlify.toml` or `client/vercel.json`.
+- [x] `client/vercel.json` and `client/netlify.toml` forward `/api` to `https://low-carb-recipes.onrender.com` (change it if you rename the Render service).
 - [ ] Review Spoonacular's terms for attribution requirements (the footer links to Spoonacular).
 - [ ] Run Lighthouse (PWA, accessibility) against the production build.
 - [ ] Optional: add rate limiting, error reporting (in `ErrorBoundary.componentDidCatch`) and Redis in place of `TtlCache` if you scale horizontally.
